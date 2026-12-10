@@ -1,16 +1,16 @@
 review,expected,predicted,confidence_%,correct
-"Great tablet, I love it and it works perfectly",positive,positive,73.4,True
-"Best purchase this year, the battery lasts all day",positive,positive,58.2,True
-Excellent sound quality and very easy to set up,positive,positive,82.1,True
-"My kids absolutely love it, worth every penny",positive,positive,72.4,True
-Fast delivery and the screen is gorgeous,positive,positive,52.9,True
-"Terrible, waste of money. It doesn't work",negative,negative,87.6,True
-"Stopped working after two days, very disappointed",negative,negative,65.6,True
-The battery dies in an hour and support was useless,negative,positive,45.5,False
-Overpriced and the screen cracked easily,negative,negative,67.4,True
-"Do not buy this, it keeps freezing",negative,negative,71.2,True
-"It is ok, does the job but nothing special",neutral,neutral,47.1,True
-"Average product, some good points and some bad",neutral,positive,56.2,False
-Not bad but not great either,neutral,positive,39.5,False
-"Works fine for the price, I expected a bit more",neutral,negative,35.0,False
-"Decent tablet, the speakers are weak though",neutral,positive,54.7,False
+"Great tablet, I love it and it works perfectly",positive,positive,,True
+"Best purchase this year, the battery lasts all day",positive,positive,,True
+Excellent sound quality and very easy to set up,positive,positive,,True
+"My kids absolutely love it, worth every penny",positive,positive,,True
+Fast delivery and the screen is gorgeous,positive,positive,,True
+"Terrible, waste of money. It doesn't work",negative,negative,,True
+"Stopped working after two days, very disappointed",negative,negative,,True
+The battery dies in an hour and support was useless,negative,negative,,True
+Overpriced and the screen cracked easily,negative,negative,,True
+"Do not buy this, it keeps freezing",negative,negative,,True
+"It is ok, does the job but nothing special",neutral,neutral,,True
+"Average product, some good points and some bad",neutral,neutral,,True
+Not bad but not great either,neutral,neutral,,True
+"Works fine for the price, I expected a bit more",neutral,positive,,False
+"Decent tablet, the speakers are weak though",neutral,neutral,,True

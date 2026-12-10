@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Customer Sentiment Analysis</title>
+<style>
+  body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; padding: 40px 16px; color: #222; }
+  .card { max-width: 680px; margin: auto; background: #fff; padding: 28px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+  h1 { margin-top: 0; font-size: 24px; }
+  h3 { font-size: 14px; margin: 18px 0 6px; color: #555; }
+  textarea { width: 100%; height: 130px; padding: 10px; font-size: 15px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; resize: vertical; }
+  .samples { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .sample { padding: 6px 12px; font-size: 13px; border-radius: 999px; border: 1px solid #ccc; background: #fff; cursor: pointer; }
+  .sample.positive { border-color: #86c99a; color: #166534; }
+  .sample.neutral { border-color: #e2c75a; color: #854d0e; }
+  .sample.negative { border-color: #e59a9a; color: #991b1b; }
+  .sample:hover { background: #f4f6f8; }
+  #btn { margin-top: 12px; padding: 10px 22px; font-size: 15px; background: #2563eb; color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
+  #btn:disabled { background: #93b4f5; cursor: default; }
+  #result { margin-top: 22px; padding: 18px; border-radius: 8px; display: none; }
+  #result.positive { background: #dcfce7; color: #166534; }
+  #result.neutral { background: #fef9c3; color: #854d0e; }
+  #result.negative { background: #fee2e2; color: #991b1b; }
+  #result.error { background: #f3f4f6; color: #991b1b; }
+  .label { font-size: 24px; font-weight: bold; text-transform: capitalize; }
+  .conf { font-size: 14px; margin-top: 2px; }
+  .row { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 14px; }
+  .row .name { width: 70px; text-transform: capitalize; }
+  .track { flex: 1; height: 12px; background: rgba(0,0,0,.08); border-radius: 6px; overflow: hidden; }
+  .fill { height: 100%; width: 0; border-radius: 6px; transition: width .8s ease; }
+  .fill.positive { background: #16a34a; }
+  .fill.neutral { background: #ca8a04; }
+  .fill.negative { background: #dc2626; }
+  .row .pct { width: 48px; text-align: right; }
+  #hl { background: #fff; color: #222; padding: 12px; border-radius: 6px; font-size: 15px; line-height: 1.9; white-space: pre-wrap; }
+  .legend { font-size: 12px; margin-top: 8px; display: flex; gap: 14px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Customer Sentiment Analysis</h1>
+  <p>Enter a product review, or click a sample, to see if it is positive, neutral or negative.</p>
+
+  <div class="samples" id="samples"></div>
+  <textarea id="review" placeholder="Type or paste a review here..."></textarea>
+  <button id="btn">Analyze</button>
+
+  <div id="result"></div>
+</div>
+
+<script>
+const SAMPLES = [
+  ['positive', 'Great tablet, I love it and it works perfectly'],
+  ['positive', 'Excellent sound quality and very easy to set up'],
+  ['neutral',  'It is ok'],
+  ['neutral',  'It is ok, does the job but nothing special'],
+  ['negative', "Terrible, waste of money. It doesn't work"],
+  ['negative', 'Stopped working after two days, very disappointed']
+];
+
+const box = document.getElementById('result');
+const btn = document.getElementById('btn');
+const input = document.getElementById('review');
+
+SAMPLES.forEach(([type, text]) => {
+  const b = document.createElement('button');
+  b.className = 'sample ' + type;
+  b.textContent = text.length > 34 ? text.slice(0, 34) + '...' : text;
+  b.title = text;
+  b.onclick = () => { input.value = text; analyze(); };
+  document.getElementById('samples').appendChild(b);
+});
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function showError(msg) {
+  box.style.display = 'block';
+  box.className = 'error';
+  box.replaceChildren(el('div', '', msg));
+}
+
+function highlight(words) {
+  const max = Math.max(0.0001, ...words.map(w => Math.abs(w.score)));
+  const wrap = el('div');
+  wrap.id = 'hl';
+  words.forEach(w => {
+    const s = document.createElement('span');
+    s.textContent = w.text;
+    if (Math.abs(w.score) > 0.002) {
+      const a = (0.2 + 0.6 * Math.abs(w.score) / max).toFixed(2);
+      s.style.background = w.score > 0 ? 'rgba(22,163,74,' + a + ')' : 'rgba(220,38,38,' + a + ')';
+      s.style.borderRadius = '3px';
+      s.title = (w.score > 0 ? 'Supports' : 'Pushes against') + ' the prediction';
+    }
+    wrap.appendChild(s);
+  });
+  return wrap;
+}
+
+async function analyze() {
+  btn.disabled = true;
+  try {
+    const res = await fetch('/predict', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({review: input.value})
+    });
+    const data = await res.json();
+    if (!res.ok) { showError(data.error); return; }
+
+    box.style.display = 'block';
+    box.className = data.sentiment;
+    box.replaceChildren(el('div', 'label', data.sentiment));
+
+    if (data.confidence !== undefined) {
+      box.appendChild(el('div', 'conf', 'Confidence: ' + data.confidence + '%'));
+      const fills = [];
+      ['positive', 'neutral', 'negative'].forEach(k => {
+        if (data.scores[k] === undefined) return;
+        const row = el('div', 'row');
+        row.appendChild(el('span', 'name', k));
+        const track = el('div', 'track');
+        const fill = el('div', 'fill ' + k);
+        track.appendChild(fill);
+        row.appendChild(track);
+        row.appendChild(el('span', 'pct', data.scores[k] + '%'));
+        box.appendChild(row);
+        fills.push([fill, data.scores[k]]);
+      });
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        fills.forEach(([f, v]) => { f.style.width = v + '%'; });
+      }));
+    }
+
+    if (data.words && data.words.some(w => Math.abs(w.score) > 0.002)) {
+      box.appendChild(el('h3', '', 'Why the model decided this'));
+      box.appendChild(highlight(data.words));
+      const lg = el('div', 'legend');
+      [['rgba(22,163,74,.6)', 'Supports the prediction'], ['rgba(220,38,38,.6)', 'Pushes against it']].forEach(([c, t]) => {
+        const item = el('span');
+        const d = el('span', 'dot');
+        d.style.background = c;
+        item.appendChild(d);
+        item.appendChild(document.createTextNode(t));
+        lg.appendChild(item);
+      });
+      box.appendChild(lg);
+    }
+  } catch (e) {
+    showError('Could not reach the server.');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+btn.onclick = analyze;
+input.addEventListener('keydown', e => { if (e.key === 'Enter' && e.ctrlKey) analyze(); });
+</script>
+</body>
+</html>
