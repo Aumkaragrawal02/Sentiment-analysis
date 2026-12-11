@@ -1,11 +1,8 @@
-# Sentiment-analysis
-This Repository is created to give the sentiment analysis on weather the customer or person is positive, negative, or neutral on behalf of their reviews on the product
-
 # Customer Sentiment Analysis
 
 A web application that classifies Amazon electronics product reviews as **positive**, **neutral** or **negative**, and shows *why* the model decided.
 
-**Live demo:** _add your Render link here after deployment_
+**Live demo:** https://sentiment-analysis-7uqi.onrender.com
 
 ![App screenshot](images/app_screenshot.png)
 
@@ -43,20 +40,20 @@ Cross-validation on the training set (macro F1):
 
 | Model | Macro F1 |
 |---|---|
-| **Linear SVM** | **0.575** |
-| Logistic Regression | 0.557 |
-| Complement Naive Bayes | 0.525 |
-| Multinomial Naive Bayes | 0.336 |
+| **Linear SVM** | **0.576** |
+| Logistic Regression | 0.555 |
+| Complement Naive Bayes | 0.524 |
+| Multinomial Naive Bayes | 0.338 |
 
-Test set, tuned Linear SVM (accuracy 0.93, macro F1 0.62):
+Test set, tuned Linear SVM (accuracy 0.93, macro F1 0.61):
 
 | Class | Precision | Recall | F1 |
 |---|---|---|---|
 | Positive | 0.97 | 0.97 | 0.97 |
-| Neutral | 0.36 | 0.35 | 0.36 |
-| Negative | 0.55 | 0.49 | 0.52 |
+| Neutral | 0.35 | 0.34 | 0.35 |
+| Negative | 0.54 | 0.49 | 0.52 |
 
-Adding the second dataset improved macro F1 from 0.50 to 0.62, and the neutral F1 from 0.10 to 0.36.
+Adding the second dataset improved macro F1 from 0.50 to 0.61, and the neutral F1 from 0.10 to 0.35.
 
 Accuracy alone is misleading here because 93% of the reviews are positive, so the project uses macro F1 and class weights.
 
