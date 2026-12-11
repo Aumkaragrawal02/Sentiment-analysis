@@ -6,3 +6,4 @@ nltk
 joblib
 ipykernel
 flask
+pytest
