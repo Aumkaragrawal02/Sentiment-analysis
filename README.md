@@ -1,17 +1,20 @@
 # Customer Sentiment Analysis
 
-A web application that classifies Amazon electronics product reviews as **positive**, **neutral** or **negative**, and shows *why* the model decided.
+A web application that classifies Amazon electronics product reviews as **positive**, **neutral** or **negative**, shows *why* the model decided, and can analyze hundreds of reviews at once.
 
 **Live demo:** https://sentiment-analysis-7uqi.onrender.com
 
-![App screenshot](images/app_screenshot.png)
+*The free hosting may take up to a minute to wake up on the first visit.*
+
+![Single review result](images/app_screenshot.png)
+
+![Batch analysis](images/batch_screenshot.png)
 
 ## Features
-- Classifies a review and shows the label with scores for all three classes
-- Animated score bars for positive, neutral and negative
+- Classifies a review and shows scores for all three classes in an animated gauge and bars
 - Word highlighting: green words support the prediction, red words push against it
 - One-click sample reviews for quick testing
-- Batch analysis: upload a CSV or paste many reviews to get a summary, the words that stand out in each group, and a downloadable results file
+- Batch analysis: upload a CSV (drag and drop) or paste many reviews to get a summary, a donut chart, the words that stand out in each group, filters by sentiment, and a downloadable results file
 
 ## Dataset
 Two public Amazon consumer-review files (Amazon electronics such as Fire tablets, Kindle, Echo and Fire TV products).
@@ -60,9 +63,10 @@ Accuracy alone is misleading here because 93% of the reviews are positive, so th
 
 ## Limitations
 - Trained on Amazon electronics reviews, so it may work less well on other products or domains
-- Neutral reviews are the hardest class: they often mix praise and complaints
+- Neutral reviews are the hardest class: they often mix praise and complaints. On a demo file with 20% neutral and 20% negative reviews (by star rating), the model finds fewer of them than exist
 - The percentages shown in the app come from the SVM's decision scores. They show relative strength and are not calibrated probabilities
 - Word highlighting shows patterns learned from the data, not an understanding of language
+- Batch analysis accepts files up to 2 MB and analyzes the first 5,000 reviews
 - English only
 
 ## Project structure
@@ -70,9 +74,12 @@ Accuracy alone is misleading here because 93% of the reviews are positive, so th
 Customer Sentiment Analysis/
 ├── app/
 │   ├── app.py               Flask backend
+│   ├── static/
+│   │   └── style.css        Shared styles
 │   └── templates/
-│       └── index.html       Web page
-├── data/                    Raw, cleaned, train and test CSV files
+│       ├── index.html       Single-review page
+│       └── batch.html       Many-reviews page
+├── data/                    Raw, cleaned, train, test and demo CSV files
 ├── images/                  Charts and screenshots
 ├── models/                  Saved model pipeline
 ├── notebooks/
@@ -81,9 +88,11 @@ Customer Sentiment Analysis/
 │   └── model_training.ipynb     Model comparison and training
 ├── reports/                 Result tables
 ├── src/
-│   └── preprocess.py        Text cleaning used by notebooks and app
+│   ├── preprocess.py            Text cleaning used by notebooks and app
+│   └── make_sample_reviews.py   Builds the 500-review demo file
 ├── tests/                   Automated tests
 ├── requirements.txt
+├── requirements-deploy.txt
 └── README.md
 ```
 
@@ -92,14 +101,16 @@ Customer Sentiment Analysis/
 pip install -r requirements.txt
 python app/app.py
 ```
-Open http://127.0.0.1:5000
+Open http://127.0.0.1:5000 (single review) or http://127.0.0.1:5000/batch (many reviews).
 
 To retrain, run the notebooks in order: `review_analysis`, `review_visuals`, `model_training`.
+To build the demo file: `python src/make_sample_reviews.py` (creates `data/sample_reviews_500.csv`).
 
 ## Tests
 ```bash
 python -m pytest tests -v
 ```
+25 automated tests cover the text cleaning, the prediction route and the batch analysis.
 
 ## Tools
 Python, pandas, NLTK, scikit-learn, Flask, Matplotlib

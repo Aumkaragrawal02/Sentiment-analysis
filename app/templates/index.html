@@ -4,51 +4,46 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Customer Sentiment Analysis</title>
-<style>
-  body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; padding: 40px 16px; color: #222; }
-  .card { max-width: 680px; margin: auto; background: #fff; padding: 28px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.08); }
-  h1 { margin-top: 0; font-size: 24px; }
-  h3 { font-size: 14px; margin: 18px 0 6px; color: #555; }
-  textarea { width: 100%; height: 130px; padding: 10px; font-size: 15px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; resize: vertical; }
-  .samples { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-  .sample { padding: 6px 12px; font-size: 13px; border-radius: 999px; border: 1px solid #ccc; background: #fff; cursor: pointer; }
-  .sample.positive { border-color: #86c99a; color: #166534; }
-  .sample.neutral { border-color: #e2c75a; color: #854d0e; }
-  .sample.negative { border-color: #e59a9a; color: #991b1b; }
-  .sample:hover { background: #f4f6f8; }
-  #btn { margin-top: 12px; padding: 10px 22px; font-size: 15px; background: #2563eb; color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
-  #btn:disabled { background: #93b4f5; cursor: default; }
-  #result { margin-top: 22px; padding: 18px; border-radius: 8px; display: none; }
-  #result.positive { background: #dcfce7; color: #166534; }
-  #result.neutral { background: #fef9c3; color: #854d0e; }
-  #result.negative { background: #fee2e2; color: #991b1b; }
-  #result.error { background: #f3f4f6; color: #991b1b; }
-  .label { font-size: 24px; font-weight: bold; text-transform: capitalize; }
-  .conf { font-size: 14px; margin-top: 2px; }
-  .row { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 14px; }
-  .row .name { width: 70px; text-transform: capitalize; }
-  .track { flex: 1; height: 12px; background: rgba(0,0,0,.08); border-radius: 6px; overflow: hidden; }
-  .fill { height: 100%; width: 0; border-radius: 6px; transition: width .8s ease; }
-  .fill.positive { background: #16a34a; }
-  .fill.neutral { background: #ca8a04; }
-  .fill.negative { background: #dc2626; }
-  .row .pct { width: 48px; text-align: right; }
-  #hl { background: #fff; color: #222; padding: 12px; border-radius: 6px; font-size: 15px; line-height: 1.9; white-space: pre-wrap; }
-  .legend { font-size: 12px; margin-top: 8px; display: flex; gap: 14px; }
-  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
-</style>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-<div class="card">
+<nav class="nav">
+  <a class="brand" href="/"><span class="logo">&#10024;</span><span class="t">Sentiment Analyzer</span></a>
+  <div class="nav-links">
+    <a class="active" href="/">Single review</a>
+    <a href="/batch">Many reviews</a>
+  </div>
+</nav>
+
+<header class="hero">
   <h1>Customer Sentiment Analysis</h1>
-  <p>Enter a product review, or click a sample, to see if it is positive, neutral or negative.</p>
+  <p>Paste a product review and find out if it is positive, neutral or negative, and see which words decided it.</p>
+</header>
 
-  <div class="samples" id="samples"></div>
-  <textarea id="review" placeholder="Type or paste a review here..."></textarea>
-  <button id="btn">Analyze</button>
+<main class="wrap">
+  <section class="card">
+    <h2>Try a sample</h2>
+    <div class="samples" id="samples"></div>
 
-  <div id="result"></div>
-</div>
+    <h2>Or write your own</h2>
+    <textarea id="review" placeholder="Type or paste a review here..."></textarea>
+    <div class="row-actions">
+      <button class="btn" id="btn" type="button">Analyze</button>
+      <span class="status" id="status"></span>
+      <span class="counter" id="counter">0 characters &middot; Ctrl+Enter to analyze</span>
+    </div>
+
+    <div id="result" hidden></div>
+  </section>
+
+  <section class="card">
+    <h2>Have lots of reviews?</h2>
+    <p style="margin:0 0 14px">Upload a CSV file or paste many reviews to get a summary of how customers feel about a product.</p>
+    <a class="btn-ghost" href="/batch" style="text-decoration:none;display:inline-block">Analyze many reviews at once</a>
+  </section>
+</main>
+
+<footer class="footer">Customer Sentiment Analysis &middot; Linear SVM on Amazon electronics reviews &middot; Built with scikit-learn and Flask</footer>
 
 <script>
 const SAMPLES = [
@@ -59,19 +54,14 @@ const SAMPLES = [
   ['negative', "Terrible, waste of money. It doesn't work"],
   ['negative', 'Stopped working after two days, very disappointed']
 ];
+const EMOJI = {positive: '\u{1F60A}', neutral: '\u{1F610}', negative: '\u{1F61E}'};
+const ORDER = ['positive', 'neutral', 'negative'];
+const SVG = 'http://www.w3.org/2000/svg';
 
 const box = document.getElementById('result');
 const btn = document.getElementById('btn');
 const input = document.getElementById('review');
-
-SAMPLES.forEach(([type, text]) => {
-  const b = document.createElement('button');
-  b.className = 'sample ' + type;
-  b.textContent = text.length > 34 ? text.slice(0, 34) + '...' : text;
-  b.title = text;
-  b.onclick = () => { input.value = text; analyze(); };
-  document.getElementById('samples').appendChild(b);
-});
+const statusEl = document.getElementById('status');
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -80,23 +70,57 @@ function el(tag, cls, text) {
   return e;
 }
 
+SAMPLES.forEach(([type, text]) => {
+  const b = el('button', 'sample ' + type, text.length > 36 ? text.slice(0, 36) + '...' : text);
+  b.type = 'button';
+  b.title = text;
+  b.onclick = () => { input.value = text; updateCounter(); analyze(); };
+  document.getElementById('samples').appendChild(b);
+});
+
+function updateCounter() {
+  const n = input.value.length;
+  document.getElementById('counter').textContent =
+    n.toLocaleString() + ' character' + (n === 1 ? '' : 's') + ' \u00B7 Ctrl+Enter to analyze';
+}
+input.addEventListener('input', updateCounter);
+
 function showError(msg) {
-  box.style.display = 'block';
-  box.className = 'error';
+  box.hidden = false;
+  box.className = 'result error';
   box.replaceChildren(el('div', '', msg));
+}
+
+function gauge(pct) {
+  const C = 2 * Math.PI * 42;
+  const wrap = el('div', 'gauge');
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 100 100');
+  const track = document.createElementNS(SVG, 'circle');
+  const bar = document.createElementNS(SVG, 'circle');
+  [track, bar].forEach(c => { c.setAttribute('cx', 50); c.setAttribute('cy', 50); c.setAttribute('r', 42); });
+  track.setAttribute('class', 'track');
+  bar.setAttribute('class', 'bar');
+  bar.style.strokeDasharray = '0 ' + C;
+  svg.append(track, bar);
+  wrap.appendChild(svg);
+  wrap.appendChild(el('div', 'num', Math.round(pct) + '%'));
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    bar.style.strokeDasharray = (pct / 100 * C) + ' ' + C;
+  }));
+  return wrap;
 }
 
 function highlight(words) {
   const max = Math.max(0.0001, ...words.map(w => Math.abs(w.score)));
-  const wrap = el('div');
-  wrap.id = 'hl';
+  const wrap = el('div', 'highlight');
   words.forEach(w => {
     const s = document.createElement('span');
     s.textContent = w.text;
     if (Math.abs(w.score) > 0.002) {
       const a = (0.2 + 0.6 * Math.abs(w.score) / max).toFixed(2);
+      s.className = 'hit';
       s.style.background = w.score > 0 ? 'rgba(22,163,74,' + a + ')' : 'rgba(220,38,38,' + a + ')';
-      s.style.borderRadius = '3px';
       s.title = (w.score > 0 ? 'Supports' : 'Pushes against') + ' the prediction';
     }
     wrap.appendChild(s);
@@ -106,6 +130,9 @@ function highlight(words) {
 
 async function analyze() {
   btn.disabled = true;
+  btn.classList.add('loading');
+  statusEl.className = 'status';
+  statusEl.textContent = '';
   try {
     const res = await fetch('/predict', {
       method: 'POST',
@@ -115,32 +142,42 @@ async function analyze() {
     const data = await res.json();
     if (!res.ok) { showError(data.error); return; }
 
-    box.style.display = 'block';
-    box.className = data.sentiment;
-    box.replaceChildren(el('div', 'label', data.sentiment));
+    box.hidden = false;
+    box.className = 'result ' + data.sentiment;
+    box.replaceChildren();
 
-    if (data.confidence !== undefined) {
-      box.appendChild(el('div', 'conf', 'Confidence: ' + data.confidence + '%'));
+    const top = el('div', 'result-top');
+    top.appendChild(el('div', 'emoji', EMOJI[data.sentiment] || ''));
+    const txt = el('div');
+    txt.appendChild(el('div', 'label', data.sentiment));
+    txt.appendChild(el('div', 'sublabel', 'Predicted sentiment'));
+    top.appendChild(txt);
+    if (data.confidence !== undefined) top.appendChild(gauge(data.confidence));
+    box.appendChild(top);
+
+    if (data.scores) {
+      const bars = el('div', 'bars');
       const fills = [];
-      ['positive', 'neutral', 'negative'].forEach(k => {
+      ORDER.forEach(k => {
         if (data.scores[k] === undefined) return;
-        const row = el('div', 'row');
+        const row = el('div', 'bar-row');
         row.appendChild(el('span', 'name', k));
         const track = el('div', 'track');
         const fill = el('div', 'fill ' + k);
         track.appendChild(fill);
         row.appendChild(track);
         row.appendChild(el('span', 'pct', data.scores[k] + '%'));
-        box.appendChild(row);
+        bars.appendChild(row);
         fills.push([fill, data.scores[k]]);
       });
+      box.appendChild(bars);
       requestAnimationFrame(() => requestAnimationFrame(() => {
         fills.forEach(([f, v]) => { f.style.width = v + '%'; });
       }));
     }
 
     if (data.words && data.words.some(w => Math.abs(w.score) > 0.002)) {
-      box.appendChild(el('h3', '', 'Why the model decided this'));
+      box.appendChild(el('div', 'why', 'Why the model decided this'));
       box.appendChild(highlight(data.words));
       const lg = el('div', 'legend');
       [['rgba(22,163,74,.6)', 'Supports the prediction'], ['rgba(220,38,38,.6)', 'Pushes against it']].forEach(([c, t]) => {
@@ -153,10 +190,12 @@ async function analyze() {
       });
       box.appendChild(lg);
     }
+    box.scrollIntoView({behavior: 'smooth', block: 'nearest'});
   } catch (e) {
     showError('Could not reach the server.');
   } finally {
     btn.disabled = false;
+    btn.classList.remove('loading');
   }
 }
 

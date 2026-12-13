@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analyze Many Reviews - Customer Sentiment Analysis</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<nav class="nav">
+  <a class="brand" href="/"><span class="logo">&#10024;</span><span class="t">Sentiment Analyzer</span></a>
+  <div class="nav-links">
+    <a href="/">Single review</a>
+    <a class="active" href="/batch">Many reviews</a>
+  </div>
+</nav>
+
+<header class="hero">
+  <h1>Analyze many reviews at once</h1>
+  <p>Upload a CSV file or paste reviews, one per line, and see how customers feel about a product.</p>
+</header>
+
+<main class="wrap">
+  <section class="card">
+    <div class="tabs">
+      <button class="tab active" id="tabFile" type="button">Upload CSV</button>
+      <button class="tab" id="tabPaste" type="button">Paste reviews</button>
+    </div>
+
+    <div id="paneFile">
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept=".csv,.txt">
+        <div class="icon">&#128196;</div>
+        <div class="big" id="fname">Drop a CSV file here, or click to choose one</div>
+        <div class="small">Maximum 2 MB &middot; the first 5,000 reviews are analyzed &middot; the review column is detected automatically</div>
+      </label>
+    </div>
+    <div id="panePaste" hidden>
+      <textarea id="paste" placeholder="Paste reviews here, one review per line..."></textarea>
+    </div>
+
+    <div class="row-actions">
+      <button class="btn" id="go" type="button">Analyze</button>
+      <span class="status" id="status"></span>
+    </div>
+  </section>
+
+  <div id="out" hidden>
+    <section class="card">
+      <h2>Summary <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">&middot; click a card to filter the reviews below</span></h2>
+      <div class="stats" id="cards"></div>
+      <div class="chart-row">
+        <div class="donut" id="donut"></div>
+        <div class="stack">
+          <div class="bar" id="stack"></div>
+          <div class="colsel" id="colsel" hidden></div>
+        </div>
+      </div>
+      <div class="note" id="note" hidden></div>
+    </section>
+
+    <section class="card">
+      <h2>Words that stand out in each group</h2>
+      <div class="cols" id="words"></div>
+    </section>
+
+    <section class="card" id="tableCard">
+      <h2>All reviews</h2>
+      <div class="filters" id="filters"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Sentiment</th><th>Score</th><th>Review</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <button class="btn-ghost more" id="more" type="button" hidden>Show more</button>
+    </section>
+  </div>
+</main>
+
+<footer class="footer">Customer Sentiment Analysis &middot; Linear SVM on Amazon electronics reviews &middot; Built with scikit-learn and Flask</footer>
+
+<script>
+const ORDER = ['positive', 'neutral', 'negative'];
+const PAGE = 25;
+const MAX_BYTES = 2 * 1024 * 1024;
+const SVG = 'http://www.w3.org/2000/svg';
+const $ = id => document.getElementById(id);
+
+let mode = 'file';
+let state = {rows: [], filter: 'all', shown: PAGE};
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function reducedMotion() {
+  return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+
+function countUp(node, to) {
+  if (reducedMotion() || to < 2) { node.textContent = to.toLocaleString(); return; }
+  const t0 = performance.now();
+  const dur = 700;
+  (function tick() {
+    const p = Math.min(1, (performance.now() - t0) / dur);
+    node.textContent = Math.round(to * p).toLocaleString();
+    if (p < 1) requestAnimationFrame(tick);
+  })();
+}
+
+/* ----- tabs ----- */
+function setMode(m) {
+  mode = m;
+  $('tabFile').classList.toggle('active', m === 'file');
+  $('tabPaste').classList.toggle('active', m === 'paste');
+  $('paneFile').hidden = m !== 'file';
+  $('panePaste').hidden = m !== 'paste';
+}
+$('tabFile').onclick = () => setMode('file');
+$('tabPaste').onclick = () => setMode('paste');
+
+/* ----- file chooser and drag and drop ----- */
+function showFileName() {
+  const f = $('file').files[0];
+  $('drop').classList.toggle('has-file', !!f);
+  $('fname').textContent = f ? f.name + '  (' + Math.max(1, Math.round(f.size / 1024)) + ' KB)'
+                             : 'Drop a CSV file here, or click to choose one';
+}
+$('file').addEventListener('change', showFileName);
+['dragenter', 'dragover'].forEach(ev => $('drop').addEventListener(ev, e => {
+  e.preventDefault();
+  $('drop').classList.add('over');
+}));
+['dragleave', 'drop'].forEach(ev => $('drop').addEventListener(ev, e => {
+  e.preventDefault();
+  $('drop').classList.remove('over');
+}));
+$('drop').addEventListener('drop', e => {
+  if (e.dataTransfer && e.dataTransfer.files.length) {
+    $('file').files = e.dataTransfer.files;
+    showFileName();
+  }
+});
+
+function setStatus(msg, isError) {
+  $('status').textContent = msg || '';
+  $('status').className = 'status' + (isError ? ' err' : '');
+}
+
+async function run(column) {
+  const form = new FormData();
+  if (mode === 'file') {
+    const f = $('file').files[0];
+    if (!f) { setStatus('Choose a CSV file first.', true); return; }
+    if (f.size > MAX_BYTES) { setStatus('That file is larger than 2 MB. Please upload a smaller one.', true); return; }
+    form.append('file', f);
+    if (column) form.append('column', column);
+  } else {
+    form.append('text', $('paste').value);
+  }
+
+  $('go').disabled = true;
+  $('go').classList.add('loading');
+  setStatus('Analyzing...');
+  try {
+    const res = await fetch('/batch/analyze', {method: 'POST', body: form});
+    const data = await res.json();
+    if (!res.ok) { setStatus(data.error || 'Something went wrong.', true); return; }
+    setStatus('');
+    render(data);
+    $('out').scrollIntoView({behavior: 'smooth', block: 'start'});
+  } catch (e) {
+    setStatus('Could not reach the server.', true);
+  } finally {
+    $('go').disabled = false;
+    $('go').classList.remove('loading');
+  }
+}
+$('go').onclick = () => run();
+
+/* ----- results ----- */
+function donut(d) {
+  const C = 2 * Math.PI * 40;
+  const wrap = $('donut');
+  wrap.replaceChildren();
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 100 100');
+  const base = document.createElementNS(SVG, 'circle');
+  base.setAttribute('cx', 50); base.setAttribute('cy', 50); base.setAttribute('r', 40);
+  base.style.stroke = '#e2e8f0';
+  svg.appendChild(base);
+
+  const arcs = [];
+  let acc = 0;
+  ORDER.forEach(k => {
+    const len = d.percents[k] / 100 * C;
+    const c = document.createElementNS(SVG, 'circle');
+    c.setAttribute('cx', 50); c.setAttribute('cy', 50); c.setAttribute('r', 40);
+    c.style.stroke = 'var(--' + (k === 'positive' ? 'pos' : k === 'neutral' ? 'neu' : 'neg') + ')';
+    c.style.strokeDasharray = '0 ' + C;
+    c.style.strokeDashoffset = -acc;
+    svg.appendChild(c);
+    arcs.push([c, len]);
+    acc += len;
+  });
+  wrap.appendChild(svg);
+
+  const center = el('div', 'center');
+  const n = el('b', '', '0');
+  center.appendChild(n);
+  center.appendChild(el('span', '', 'reviews'));
+  wrap.appendChild(center);
+  countUp(n, d.total);
+
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    arcs.forEach(([c, len]) => { c.style.strokeDasharray = len + ' ' + C; });
+  }));
+}
+
+function renderCards(d) {
+  const cards = $('cards');
+  cards.replaceChildren();
+  const make = (key, number, caption) => {
+    const b = el('button', 'stat ' + (key === 'all' ? '' : key));
+    b.type = 'button';
+    b.dataset.filter = key;
+    const n = el('div', 'n', '0');
+    b.appendChild(n);
+    b.appendChild(el('div', 'p', caption));
+    b.onclick = () => {
+      state.filter = key;
+      state.shown = PAGE;
+      renderFilters();
+      renderRows();
+      $('tableCard').scrollIntoView({behavior: 'smooth', block: 'start'});
+    };
+    cards.appendChild(b);
+    countUp(n, number);
+  };
+  make('all', d.total, 'reviews analyzed');
+  ORDER.forEach(k => make(k, d.counts[k], k + ' (' + d.percents[k] + '%)'));
+  markActiveCard();
+}
+
+function markActiveCard() {
+  document.querySelectorAll('#cards .stat').forEach(b => {
+    b.classList.toggle('active', b.dataset.filter === state.filter);
+  });
+}
+
+function render(d) {
+  $('out').hidden = false;
+  state = {rows: d.rows, filter: 'all', shown: PAGE};
+  renderCards(d);
+  donut(d);
+
+  const stack = $('stack');
+  stack.replaceChildren();
+  const segs = ORDER.map(k => {
+    const seg = el('div', k);
+    seg.title = k + ': ' + d.percents[k] + '%';
+    stack.appendChild(seg);
+    return [seg, d.percents[k]];
+  });
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    segs.forEach(([s, p]) => { s.style.width = p + '%'; });
+  }));
+
+  const colsel = $('colsel');
+  if (d.columns && d.columns.length > 1) {
+    colsel.hidden = false;
+    colsel.replaceChildren(document.createTextNode('Review column: '));
+    const sel = document.createElement('select');
+    d.columns.forEach(c => {
+      const o = document.createElement('option');
+      o.value = c;
+      o.textContent = c;
+      if (c === d.column) o.selected = true;
+      sel.appendChild(o);
+    });
+    sel.onchange = () => run(sel.value);
+    colsel.appendChild(sel);
+  } else {
+    colsel.hidden = true;
+  }
+
+  const notes = [];
+  if (d.note) notes.push(d.note);
+  if (d.skipped) notes.push(d.skipped + ' review(s) had no usable words and were skipped.');
+  notes.push('Neutral reviews are the hardest for the model, so treat the neutral count as approximate.');
+  $('note').hidden = false;
+  $('note').textContent = notes.join(' ');
+
+  const words = $('words');
+  words.replaceChildren();
+  ORDER.forEach(k => {
+    const wb = el('div', 'wordbox ' + k);
+    wb.appendChild(el('h4', '', k + ' reviews'));
+    const list = (d.top_words && d.top_words[k]) || [];
+    if (!list.length) wb.appendChild(el('div', 'hint', 'Not enough reviews to show.'));
+    list.forEach(w => wb.appendChild(el('span', 'chip', w.word + ' (' + w.count + ')')));
+    words.appendChild(wb);
+  });
+
+  renderFilters();
+  renderRows();
+}
+
+function renderFilters() {
+  const box = $('filters');
+  box.replaceChildren();
+  ['all'].concat(ORDER).forEach(k => {
+    const b = el('button', 'pill' + (k === state.filter ? ' active' : ''),
+                 k === 'all' ? 'All' : k[0].toUpperCase() + k.slice(1));
+    b.type = 'button';
+    b.onclick = () => { state.filter = k; state.shown = PAGE; renderFilters(); renderRows(); };
+    box.appendChild(b);
+  });
+  box.appendChild(el('span', 'grow'));
+  const dl = el('button', 'btn btn-green', 'Download results (CSV)');
+  dl.id = 'dl';
+  dl.type = 'button';
+  dl.onclick = download;
+  box.appendChild(dl);
+  markActiveCard();
+}
+
+function renderRows() {
+  const list = state.filter === 'all' ? state.rows : state.rows.filter(r => r.sentiment === state.filter);
+  const body = $('rows');
+  body.replaceChildren();
+  list.slice(0, state.shown).forEach(r => {
+    const tr = document.createElement('tr');
+    const a = document.createElement('td');
+    a.appendChild(el('span', 'badge ' + r.sentiment, r.sentiment));
+    const b = el('td', '', r.confidence === null ? '' : r.confidence + '%');
+    const c = el('td', '', r.text.length > 220 ? r.text.slice(0, 220) + '...' : r.text);
+    c.title = r.text;
+    tr.append(a, b, c);
+    body.appendChild(tr);
+  });
+  $('more').hidden = list.length <= state.shown;
+  $('more').textContent = 'Show more (' + (list.length - state.shown) + ' left)';
+}
+$('more').onclick = () => { state.shown += PAGE; renderRows(); };
+
+function csvCell(v) {
+  let s = v === null || v === undefined ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;   // stop spreadsheet formulas
+  return '"' + s.replace(/"/g, '""') + '"';
+}
+
+function download() {
+  const lines = ['review,sentiment,score_percent'];
+  state.rows.forEach(r => lines.push([csvCell(r.text), csvCell(r.sentiment), csvCell(r.confidence)].join(',')));
+  const blob = new Blob(['\ufeff' + lines.join('\r\n')], {type: 'text/csv;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'sentiment_results.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(a.href);
+}
+</script>
+</body>
+</html>
