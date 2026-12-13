@@ -11,6 +11,7 @@ A web application that classifies Amazon electronics product reviews as **positi
 - Animated score bars for positive, neutral and negative
 - Word highlighting: green words support the prediction, red words push against it
 - One-click sample reviews for quick testing
+- Batch analysis: upload a CSV or paste many reviews to get a summary, the words that stand out in each group, and a downloadable results file
 
 ## Dataset
 Two public Amazon consumer-review files (Amazon electronics such as Fire tablets, Kindle, Echo and Fire TV products).
