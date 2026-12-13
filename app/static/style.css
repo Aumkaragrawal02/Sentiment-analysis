@@ -159,7 +159,7 @@ textarea:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 4p
 .drop .small { font-size: 13px; color: var(--muted); margin-top: 4px; }
 .drop.has-file { border-style: solid; border-color: var(--pos); background: #f0fdf4; }
 
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
 .stat {
   text-align: left; font: inherit; padding: 16px; border-radius: 14px; border: 2px solid transparent;
   background: #f1f5f9; color: var(--ink); cursor: pointer; transition: transform .15s, border-color .15s, box-shadow .15s;
@@ -187,7 +187,7 @@ textarea:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 4p
 .note { font-size: 13px; color: var(--neu-ink); background: var(--neu-bg); padding: 10px 14px; border-radius: 10px; margin-top: 16px; line-height: 1.5; }
 .colsel { margin-top: 16px; font-size: 14px; }
 .colsel select { font: inherit; font-size: 14px; padding: 6px 10px; border: 1.5px solid var(--line); border-radius: 8px; }
-.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 .wordbox { border: 1.5px solid var(--line); border-radius: 14px; padding: 14px; }
 .wordbox h4 { margin: 0 0 10px; font-size: 14px; text-transform: capitalize; }
 .wordbox.positive { border-top: 4px solid var(--pos); }

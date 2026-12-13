@@ -64,6 +64,7 @@ Accuracy alone is misleading here because 93% of the reviews are positive, so th
 ## Limitations
 - Trained on Amazon electronics reviews, so it may work less well on other products or domains
 - Neutral reviews are the hardest class: they often mix praise and complaints. On a demo file with 20% neutral and 20% negative reviews (by star rating), the model finds fewer of them than exist
+- Sarcasm and strongly emotional text can be misclassified, usually with low confidence
 - The percentages shown in the app come from the SVM's decision scores. They show relative strength and are not calibrated probabilities
 - Word highlighting shows patterns learned from the data, not an understanding of language
 - Batch analysis accepts files up to 2 MB and analyzes the first 5,000 reviews
