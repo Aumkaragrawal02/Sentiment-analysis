@@ -8,6 +8,7 @@
 <style>
   .preview { margin-top: 14px; width: 100%; border-radius: 12px; }
   .transcript-label { margin: 22px 0 8px; font-size: 14px; font-weight: 700; color: var(--ink); }
+  #rec.recording { background: #dc2626; }
 </style>
 </head>
 <body>
@@ -22,7 +23,7 @@
 
 <header class="hero">
   <h1>Audio and video reviews</h1>
-  <p>Upload a spoken review. It is turned into text and analyzed just like a written one.</p>
+  <p>Upload or record a spoken review. It is turned into text and analyzed just like a written one.</p>
 </header>
 
 <main class="wrap">
@@ -36,8 +37,9 @@
     <div id="previewBox"></div>
 
     <div class="row-actions">
+      <button class="btn" id="rec" type="button">Record</button>
       <button class="btn" id="go" type="button">Analyze</button>
-      <span class="status" id="status"></span>
+      <span class="status" id="status" role="status"></span>
     </div>
 
     <div id="result" hidden></div>
@@ -51,8 +53,10 @@ const EMOJI = {positive: '\u{1F60A}', neutral: '\u{1F610}', negative: '\u{1F61E}
 const ORDER = ['positive', 'neutral', 'negative'];
 const SVG = 'http://www.w3.org/2000/svg';
 const MAX_BYTES = 25 * 1024 * 1024;
+const MAX_RECORD_MS = 2 * 60 * 1000;
 const $ = id => document.getElementById(id);
 let previewUrl = null;
+let recorder = null;
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -99,6 +103,55 @@ $('drop').addEventListener('drop', e => {
     showFile();
   }
 });
+
+/* ----- microphone recording ----- */
+async function toggleRecording() {
+  if (recorder) { if (recorder.state === 'recording') recorder.stop(); return; }
+  if (!navigator.mediaDevices || !window.MediaRecorder) {
+    setStatus('This browser cannot record. Please upload a file instead.', true);
+    return;
+  }
+
+  $('rec').disabled = true;
+  let stream = null;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    const rec = new MediaRecorder(stream);
+    const chunks = [];
+    let timer = null;
+    rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    rec.onstop = () => {
+      clearTimeout(timer);
+      stream.getTracks().forEach(t => t.stop());
+      recorder = null;
+      $('rec').textContent = 'Record';
+      $('rec').classList.remove('recording');
+      $('go').disabled = false;
+
+      const type = rec.mimeType.split(';')[0] || 'audio/webm';
+      const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
+      const box = new DataTransfer();
+      box.items.add(new File(chunks, 'recording.' + ext, {type: type}));
+      $('file').files = box.files;
+      showFile();
+      setStatus('Recording ready. Listen to it, then click Analyze.');
+    };
+    rec.start();
+    recorder = rec;
+    timer = setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, MAX_RECORD_MS);
+    $('rec').textContent = 'Stop';
+    $('rec').classList.add('recording');
+    $('go').disabled = true;
+    $('result').hidden = true;
+    setStatus('Recording... click Stop when you are done (2 minutes maximum).');
+  } catch (e) {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    setStatus('Could not use the microphone. Allow access in your browser and try again.', true);
+  } finally {
+    $('rec').disabled = false;
+  }
+}
+$('rec').onclick = toggleRecording;
 
 /* ----- result rendering ----- */
 function gauge(pct) {
@@ -195,13 +248,14 @@ function render(data) {
 /* ----- analyze ----- */
 async function analyze() {
   const f = $('file').files[0];
-  if (!f) { setStatus('Choose an audio or video file first.', true); return; }
+  if (!f) { setStatus('Record or choose an audio or video file first.', true); return; }
   if (f.size > MAX_BYTES) { setStatus('That file is larger than 25 MB. Please choose a smaller one.', true); return; }
 
   const form = new FormData();
   form.append('file', f);
 
   $('go').disabled = true;
+  $('rec').disabled = true;
   $('go').classList.add('loading');
   setStatus('Transcribing and analyzing... this can take a little while.');
   $('result').hidden = true;
@@ -215,6 +269,7 @@ async function analyze() {
     setStatus('Could not reach the server.', true);
   } finally {
     $('go').disabled = false;
+    $('rec').disabled = false;
     $('go').classList.remove('loading');
   }
 }
