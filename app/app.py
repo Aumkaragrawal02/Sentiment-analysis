@@ -1,8 +1,10 @@
 import csv
 import io
 import math
+import os
 import re
 import sys
+import tempfile
 from collections import Counter
 from pathlib import Path
 
@@ -15,8 +17,11 @@ sys.path.append(str(ROOT))
 from src.preprocess import clean_text
 
 app = Flask(__name__)
-app.config['MAX_CONTENT_LENGTH'] = 2 * 1024 * 1024  # 2 MB upload limit
+app.config['MAX_CONTENT_LENGTH'] = 25 * 1024 * 1024  # 25 MB (audio/video uploads)
+CSV_MAX_BYTES = 2 * 1024 * 1024                       # 2 MB for CSV / pasted text
 MAX_REVIEWS = 5000
+MEDIA_EXTS = {'.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac',
+              '.mp4', '.webm', '.mov', '.mkv'}
 model = joblib.load(ROOT / 'models' / 'sentiment_model.pkl')
 
 GENERIC_WORDS = {'not', 'would', 'even', 'one', 'also', 'get', 'like', 'use', 'just', 'much', 'really'}
@@ -65,6 +70,19 @@ def explain(review, cleaned, label):
             score = scores.get(clean_text(token), 0.0)
         words.append({'text': token, 'score': round(score, 4)})
     return words
+
+
+def build_result(review, cleaned):
+    """Predict one cleaned review and return the JSON-ready result dict."""
+    label = model.predict([cleaned])[0]
+    result = {'sentiment': label, 'words': explain(review, cleaned, label)}
+
+    probs = get_probs([cleaned])
+    if probs is not None:
+        probs = probs[0]
+        result['confidence'] = round(float(max(probs)) * 100, 1)
+        result['scores'] = {c: round(float(p) * 100, 1) for c, p in zip(model.classes_, probs)}
+    return result
 
 
 # ---------- batch helpers ----------
@@ -139,7 +157,8 @@ def top_words(cleaned_by_label, labels):
 
 @app.errorhandler(413)
 def too_large(_):
-    return jsonify({'error': 'File is too large. Please upload a file under 2 MB.'}), 413
+    return jsonify({'error': 'File is too large. Audio/video files must be under 25 MB '
+                             'and CSV files under 2 MB.'}), 413
 
 
 @app.route('/')
@@ -152,6 +171,11 @@ def batch_page():
     return render_template('batch.html')
 
 
+@app.route('/media')
+def media_page():
+    return render_template('media.html')
+
+
 @app.route('/predict', methods=['POST'])
 def predict():
     review = (request.get_json(silent=True) or {}).get('review', '').strip()
@@ -162,14 +186,46 @@ def predict():
     if not cleaned:
         return jsonify({'error': 'The review has no usable words.'}), 400
 
-    label = model.predict([cleaned])[0]
-    result = {'sentiment': label, 'words': explain(review, cleaned, label)}
+    return jsonify(build_result(review, cleaned))
 
-    probs = get_probs([cleaned])
-    if probs is not None:
-        probs = probs[0]
-        result['confidence'] = round(float(max(probs)) * 100, 1)
-        result['scores'] = {c: round(float(p) * 100, 1) for c, p in zip(model.classes_, probs)}
+
+@app.route('/predict_media', methods=['POST'])
+def predict_media():
+    upload = request.files.get('file')
+    if not upload or not upload.filename:
+        return jsonify({'error': 'Choose an audio or video file first.'}), 400
+
+    ext = Path(upload.filename).suffix.lower()
+    if ext not in MEDIA_EXTS:
+        return jsonify({'error': 'Unsupported file type. Use mp3, wav, m4a, mp4, webm, mov or similar.'}), 400
+
+    # Imported here so the site still starts where Whisper is not installed.
+    try:
+        from src.audio_processor import transcribe
+    except ImportError:
+        return jsonify({'error': 'Audio and video analysis is not available on this server.'}), 503
+
+    fd, tmp = tempfile.mkstemp(suffix=ext)
+    os.close(fd)
+    try:
+        upload.save(tmp)
+        transcript = (transcribe(tmp) or '').strip()
+    except Exception:
+        app.logger.exception('Transcription failed')
+        return jsonify({'error': 'Could not read speech from that file. Try another recording.'}), 500
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+    if not transcript:
+        return jsonify({'error': 'No speech was detected in that file.'}), 400
+
+    cleaned = clean_text(transcript)
+    if not cleaned:
+        return jsonify({'error': 'The speech had no usable words.', 'transcript': transcript}), 400
+
+    result = build_result(transcript, cleaned)
+    result['transcript'] = transcript
     return jsonify(result)
 
 
@@ -182,7 +238,10 @@ def batch_analyze():
     if upload and upload.filename:
         if not upload.filename.lower().endswith(('.csv', '.txt')):
             return jsonify({'error': 'Please upload a .csv file.'}), 400
-        header, rows = parse_csv(read_csv_text(upload.read()))
+        raw = upload.read()
+        if len(raw) > CSV_MAX_BYTES:
+            return jsonify({'error': 'File is too large. Please upload a file under 2 MB.'}), 413
+        header, rows = parse_csv(read_csv_text(raw))
         if not header:
             return jsonify({'error': 'The file is empty.'}), 400
         if len(header) == 1 and not rows:
@@ -191,6 +250,8 @@ def batch_analyze():
         columns, used_column = header, header[col]
         reviews = [r[col].strip() for r in rows]
     elif pasted:
+        if len(pasted.encode('utf-8')) > CSV_MAX_BYTES:
+            return jsonify({'error': 'Pasted text is too large. Please paste under 2 MB.'}), 413
         reviews = [line.strip() for line in pasted.splitlines()]
     else:
         return jsonify({'error': 'Upload a CSV file or paste some reviews first.'}), 400
