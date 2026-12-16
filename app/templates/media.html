@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audio and Video Reviews - Customer Sentiment Analysis</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<style>
+  .preview { margin-top: 14px; width: 100%; border-radius: 12px; }
+  .transcript-label { margin: 22px 0 8px; font-size: 14px; font-weight: 700; color: var(--ink); }
+</style>
+</head>
+<body>
+<nav class="nav">
+  <a class="brand" href="/"><span class="logo">&#10024;</span><span class="t">Sentiment Analyzer</span></a>
+  <div class="nav-links">
+    <a href="/">Single review</a>
+    <a href="/batch">Many reviews</a>
+    <a class="active" href="/media">Audio / Video</a>
+  </div>
+</nav>
+
+<header class="hero">
+  <h1>Audio and video reviews</h1>
+  <p>Upload a spoken review. It is turned into text and analyzed just like a written one.</p>
+</header>
+
+<main class="wrap">
+  <section class="card">
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.webm,.mov,.mkv">
+      <div class="icon">&#127908;</div>
+      <div class="big" id="fname">Drop an audio or video file here, or click to choose one</div>
+      <div class="small">mp3, wav, m4a, mp4, webm, mov &middot; maximum 25 MB &middot; short clips (under 2 minutes) work best</div>
+    </label>
+    <div id="previewBox"></div>
+
+    <div class="row-actions">
+      <button class="btn" id="go" type="button">Analyze</button>
+      <span class="status" id="status"></span>
+    </div>
+
+    <div id="result" hidden></div>
+  </section>
+</main>
+
+<footer class="footer">Customer Sentiment Analysis &middot; Speech-to-text with Whisper &middot; Linear SVM on Amazon electronics reviews</footer>
+
+<script>
+const EMOJI = {positive: '\u{1F60A}', neutral: '\u{1F610}', negative: '\u{1F61E}'};
+const ORDER = ['positive', 'neutral', 'negative'];
+const SVG = 'http://www.w3.org/2000/svg';
+const MAX_BYTES = 25 * 1024 * 1024;
+const $ = id => document.getElementById(id);
+let previewUrl = null;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function setStatus(msg, isError) {
+  $('status').textContent = msg || '';
+  $('status').className = 'status' + (isError ? ' err' : '');
+}
+
+/* ----- file chooser, drag and drop, preview ----- */
+function showFile() {
+  const f = $('file').files[0];
+  $('drop').classList.toggle('has-file', !!f);
+  $('fname').textContent = f
+    ? f.name + '  (' + (f.size / 1048576).toFixed(1) + ' MB)'
+    : 'Drop an audio or video file here, or click to choose one';
+
+  $('previewBox').replaceChildren();
+  if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
+  if (f) {
+    previewUrl = URL.createObjectURL(f);
+    const isVideo = f.type.startsWith('video/');
+    const p = document.createElement(isVideo ? 'video' : 'audio');
+    p.className = 'preview';
+    p.controls = true;
+    p.src = previewUrl;
+    $('previewBox').appendChild(p);
+  }
+}
+$('file').addEventListener('change', showFile);
+['dragenter', 'dragover'].forEach(ev => $('drop').addEventListener(ev, e => {
+  e.preventDefault(); $('drop').classList.add('over');
+}));
+['dragleave', 'drop'].forEach(ev => $('drop').addEventListener(ev, e => {
+  e.preventDefault(); $('drop').classList.remove('over');
+}));
+$('drop').addEventListener('drop', e => {
+  if (e.dataTransfer && e.dataTransfer.files.length) {
+    $('file').files = e.dataTransfer.files;
+    showFile();
+  }
+});
+
+/* ----- result rendering ----- */
+function gauge(pct) {
+  const C = 2 * Math.PI * 42;
+  const wrap = el('div', 'gauge');
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 100 100');
+  const track = document.createElementNS(SVG, 'circle');
+  const bar = document.createElementNS(SVG, 'circle');
+  [track, bar].forEach(c => { c.setAttribute('cx', 50); c.setAttribute('cy', 50); c.setAttribute('r', 42); });
+  track.setAttribute('class', 'track');
+  bar.setAttribute('class', 'bar');
+  bar.style.strokeDasharray = '0 ' + C;
+  svg.append(track, bar);
+  wrap.appendChild(svg);
+  wrap.appendChild(el('div', 'num', Math.round(pct) + '%'));
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    bar.style.strokeDasharray = (pct / 100 * C) + ' ' + C;
+  }));
+  return wrap;
+}
+
+function highlight(words) {
+  const max = Math.max(0.0001, ...words.map(w => Math.abs(w.score)));
+  const wrap = el('div', 'highlight');
+  words.forEach(w => {
+    const s = document.createElement('span');
+    s.textContent = w.text;
+    if (Math.abs(w.score) > 0.002) {
+      const a = (0.2 + 0.6 * Math.abs(w.score) / max).toFixed(2);
+      s.className = 'hit';
+      s.style.background = w.score > 0 ? 'rgba(22,163,74,' + a + ')' : 'rgba(220,38,38,' + a + ')';
+      s.title = (w.score > 0 ? 'Supports' : 'Pushes against') + ' the prediction';
+    }
+    wrap.appendChild(s);
+  });
+  return wrap;
+}
+
+function showError(msg, transcript) {
+  const box = $('result');
+  box.hidden = false;
+  box.className = 'result error';
+  box.replaceChildren(el('div', '', msg));
+  if (transcript) {
+    box.appendChild(el('div', 'transcript-label', 'What was heard'));
+    box.appendChild(el('div', 'highlight', transcript));
+  }
+}
+
+function render(data) {
+  const box = $('result');
+  box.hidden = false;
+  box.className = 'result ' + data.sentiment;
+  box.replaceChildren();
+
+  const top = el('div', 'result-top');
+  top.appendChild(el('div', 'emoji', EMOJI[data.sentiment] || ''));
+  const txt = el('div');
+  txt.appendChild(el('div', 'label', data.sentiment));
+  txt.appendChild(el('div', 'sublabel', 'Predicted sentiment'));
+  top.appendChild(txt);
+  if (data.confidence !== undefined) top.appendChild(gauge(data.confidence));
+  box.appendChild(top);
+
+  if (data.scores) {
+    const bars = el('div', 'bars');
+    const fills = [];
+    ORDER.forEach(k => {
+      if (data.scores[k] === undefined) return;
+      const row = el('div', 'bar-row');
+      row.appendChild(el('span', 'name', k));
+      const track = el('div', 'track');
+      const fill = el('div', 'fill ' + k);
+      track.appendChild(fill);
+      row.appendChild(track);
+      row.appendChild(el('span', 'pct', data.scores[k] + '%'));
+      bars.appendChild(row);
+      fills.push([fill, data.scores[k]]);
+    });
+    box.appendChild(bars);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      fills.forEach(([f, v]) => { f.style.width = v + '%'; });
+    }));
+  }
+
+  box.appendChild(el('div', 'transcript-label', 'What was said (transcript)'));
+  if (data.words && data.words.length) box.appendChild(highlight(data.words));
+  else box.appendChild(el('div', 'highlight', data.transcript));
+
+  box.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+}
+
+/* ----- analyze ----- */
+async function analyze() {
+  const f = $('file').files[0];
+  if (!f) { setStatus('Choose an audio or video file first.', true); return; }
+  if (f.size > MAX_BYTES) { setStatus('That file is larger than 25 MB. Please choose a smaller one.', true); return; }
+
+  const form = new FormData();
+  form.append('file', f);
+
+  $('go').disabled = true;
+  $('go').classList.add('loading');
+  setStatus('Transcribing and analyzing... this can take a little while.');
+  $('result').hidden = true;
+  try {
+    const res = await fetch('/predict_media', {method: 'POST', body: form});
+    const data = await res.json();
+    if (!res.ok) { setStatus(''); showError(data.error || 'Something went wrong.', data.transcript); return; }
+    setStatus('');
+    render(data);
+  } catch (e) {
+    setStatus('Could not reach the server.', true);
+  } finally {
+    $('go').disabled = false;
+    $('go').classList.remove('loading');
+  }
+}
+$('go').onclick = analyze;
+</script>
+</body>
+</html>

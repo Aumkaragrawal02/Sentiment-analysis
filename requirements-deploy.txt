@@ -5,3 +5,5 @@ nltk==3.10.4
 numpy==2.5.5
 scikit-learn==1.9.1
 scipy==1.18.1
+emoji>=2.8
+requests>=2.32
